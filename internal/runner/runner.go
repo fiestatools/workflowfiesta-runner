@@ -534,7 +534,11 @@ func (r *Runner) applyHeartbeatOrgID(orgID string) {
 	// Persist org_id to runner.yaml if it changed.
 	if r.cfg.LocalConfig != nil && r.cfg.LocalConfig.OrgID != orgID {
 		r.cfg.LocalConfig.OrgID = orgID
-		if saveErr := localconfig.Save(r.cfg.LocalConfig, localconfig.DefaultPath()); saveErr != nil {
+		path := r.cfg.LocalConfigPath
+		if path == "" {
+			path = localconfig.DefaultPath()
+		}
+		if saveErr := localconfig.Save(r.cfg.LocalConfig, path); saveErr != nil {
 			log.Warnf("[runner] failed to persist org_id: %v", saveErr)
 		}
 	}

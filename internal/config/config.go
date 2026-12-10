@@ -1,6 +1,7 @@
 package config
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -36,12 +37,11 @@ func CredentialsFilePath() string {
 	return filepath.Join(home, ".workflowfiesta", "credentials.env")
 }
 
-// applyCredentialsFile reads ~/.workflowfiesta/credentials.env (written by the
-// GUI registration wizard) and fills in any fields not already set via env vars.
-func applyCredentialsFile(cfg *Config) {
-	data, err := os.ReadFile(CredentialsFilePath())
+// readCredentials reads the credentials.env format emitted by registration.
+func readCredentials(cfg *Config, path string) error {
+	data, err := os.ReadFile(path)
 	if err != nil {
-		return
+		return err
 	}
 	for _, line := range strings.Split(string(data), "\n") {
 		line = strings.TrimSpace(line)
@@ -61,9 +61,31 @@ func applyCredentialsFile(cfg *Config) {
 			cfg.Name = kv[1]
 		}
 	}
+	return nil
 }
 
 func Load() *Config {
+	cfg := loadEnvironment()
+	if cfg.Token == "" {
+		_ = readCredentials(cfg, CredentialsFilePath())
+	}
+	return cfg
+}
+
+// LoadFromCredentials uses only the specified registration for the service.
+func LoadFromCredentials(path string) (*Config, error) {
+	cfg := loadEnvironment()
+	cfg.Token, cfg.RunnerID, cfg.Name, cfg.APIURL = "", "", "unnamed-runner", DefaultAPIURL
+	if err := readCredentials(cfg, path); err != nil {
+		return nil, err
+	}
+	if cfg.Token == "" {
+		return nil, fmt.Errorf("missing WORKFLOWFIESTA_TOKEN in %s", path)
+	}
+	return cfg, nil
+}
+
+func loadEnvironment() *Config {
 	labels := []string{}
 	if raw := os.Getenv("WORKFLOWFIESTA_LABELS"); raw != "" {
 		for _, l := range strings.Split(raw, ",") {
@@ -104,7 +126,7 @@ func Load() *Config {
 		}
 	}
 
-	cfg := &Config{
+	return &Config{
 		APIURL:              getEnv("WORKFLOWFIESTA_API_URL", DefaultAPIURL),
 		Token:               os.Getenv("WORKFLOWFIESTA_TOKEN"),
 		RunnerID:            os.Getenv("WORKFLOWFIESTA_RUNNER_ID"),
@@ -118,12 +140,6 @@ func Load() *Config {
 		MaxConcurrentJobs:   maxConcurrentJobs,
 	}
 
-	// Fall back to the saved credentials file if no token was found in env vars.
-	if cfg.Token == "" {
-		applyCredentialsFile(cfg)
-	}
-
-	return cfg
 }
 
 func getEnv(key, defaultVal string) string {
