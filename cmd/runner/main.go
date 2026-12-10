@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"runtime/debug"
 	"strings"
 	"syscall"
 
@@ -218,6 +219,20 @@ func newRunnerWithLogout(cfg *config.Config, configPath string, onStop func()) *
 	return runner.New(cfg).WithOnRegistrationRevoked(buildRegistrationRevokedHandler(cfg, configPath, onStop))
 }
 
+func writeOutputTo(path string) error {
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		return fmt.Errorf("open log file: %w", err)
+	}
+
+	os.Stdout = file
+	os.Stderr = file
+	log.SetOutput(file)
+	log.SetFormatter(&log.TextFormatter{DisableColors: true, FullTimestamp: true})
+
+	return debug.SetCrashOutput(file, debug.CrashOptions{})
+}
+
 func runRunner(ctx context.Context, r *runner.Runner) error {
 	err := r.Run(ctx)
 	if errors.Is(err, runner.ErrRegistrationRevoked) {
@@ -284,7 +299,7 @@ var runCmd = &cobra.Command{
 	Use:   "run",
 	Short: "Start the runner and connect to WorkflowFiesta",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		cfg := config.Load()
+		cfg := config.Load(config.CredentialsFilePath())
 
 		if cfg.Token == "" {
 			return fmt.Errorf("WORKFLOWFIESTA_TOKEN is required")
@@ -299,7 +314,7 @@ var runCmd = &cobra.Command{
 			log.Infof("Docker socket: %s", cfg.DockerSocket)
 		}
 
-		ctx, cancel := context.WithCancel(context.Background())
+		ctx, cancel := context.WithCancel(cmd.Context())
 		defer cancel()
 
 		sigs := make(chan os.Signal, 1)
@@ -383,6 +398,26 @@ The code embeds your organization, so you only need ONE thing: the code.`,
 
 		fmt.Printf("✓ Runner registered: %s\n", result.Name)
 		fmt.Printf("  UID: %s\n\n", result.UID)
+
+		configPath, _ := cmd.Flags().GetString("config")
+		if configPath != "" {
+			credentialsPath := config.CredentialsPath(configPath)
+			credentials := &config.Config{
+				APIURL:   apiURL,
+				Token:    result.Token,
+				RunnerID: result.UID,
+				Name:     result.Name,
+			}
+
+			if err := config.WriteCredentialsFile(credentialsPath, credentials); err != nil {
+				return fmt.Errorf("runner registered but credentials could not be saved to %s: %w", credentialsPath, err)
+			}
+
+			fmt.Printf("Credentials saved to %s\n", credentialsPath)
+			fmt.Printf("Then run: workflowfiesta-runner run-local --headless --config %s\n", configPath)
+			return nil
+		}
+
 		fmt.Println("Set these environment variables (or save them to ~/.workflowfiesta/credentials.env):")
 		fmt.Printf("  export WORKFLOWFIESTA_API_URL=%s\n", apiURL)
 		fmt.Printf("  export WORKFLOWFIESTA_TOKEN=%s\n", result.Token)
@@ -406,19 +441,19 @@ var runLocalCmd = &cobra.Command{
 	Use:   "run-local",
 	Short: "Run the runner in local executor mode (scripts run directly on this machine)",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		cfg := config.Load()
-
-		if cfg.Token == "" {
-			return fmt.Errorf("WORKFLOWFIESTA_TOKEN is required")
-		}
-		cfg.Version = version
-
 		configPath, _ := cmd.Flags().GetString("config")
 		headless, _ := cmd.Flags().GetBool("headless")
 
 		if configPath == "" {
 			configPath = localconfig.DefaultPath()
 		}
+
+		cfg := config.Load(config.CredentialsPath(configPath))
+
+		if cfg.Token == "" {
+			return fmt.Errorf("WORKFLOWFIESTA_TOKEN is required")
+		}
+		cfg.Version = version
 
 		localCfg, err := localconfig.Load(configPath)
 		if err != nil {
@@ -438,7 +473,7 @@ var runLocalCmd = &cobra.Command{
 		log.Infof("Working dir: %s", localCfg.WorkingDir())
 		log.Infof("Confirm: %s  Network: %s  Sandbox: %s", localCfg.Confirm, localCfg.Network, localCfg.Sandbox)
 
-		ctx, cancel := context.WithCancel(context.Background())
+		ctx, cancel := context.WithCancel(cmd.Context())
 		defer cancel()
 
 		sigs := make(chan os.Signal, 1)
@@ -535,6 +570,17 @@ var registerLocalCmd = &cobra.Command{
 func init() {
 	registerCmd.Flags().String("code", "", "One-time registration code from WorkflowFiesta (required)")
 	registerCmd.Flags().String("api-url", "", "WorkflowFiesta API URL (defaults to "+config.DefaultAPIURL+", or $WORKFLOWFIESTA_API_URL)")
+	registerCmd.Flags().String("config", "", "Save credentials next to this runner.yaml for run-local --config instead of printing them")
+
+	rootCmd.PersistentFlags().String("log-file", "", "Append all output to this file (needed when running as a Windows service)")
+	rootCmd.PersistentPreRunE = func(cmd *cobra.Command, _ []string) error {
+		logFile, _ := cmd.Flags().GetString("log-file")
+		if logFile == "" {
+			return nil
+		}
+
+		return writeOutputTo(logFile)
+	}
 
 	runLocalCmd.Flags().Bool("headless", false, "Skip GUI; use terminal y/n prompts (for SSH/CI use)")
 	runLocalCmd.Flags().String("config", "", "Path to runner.yaml (default: ~/.workflowfiesta/runner.yaml)")
@@ -553,6 +599,10 @@ func init() {
 func main() {
 	log.SetFormatter(&darkFormatter{})
 	localui.Version = version
+
+	if runAsWindowsService() {
+		return
+	}
 
 	// No arguments: user double-clicked the binary.
 	if len(os.Args) == 1 {

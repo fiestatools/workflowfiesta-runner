@@ -2,6 +2,10 @@
 
 The binary is named `workflowfiesta-runner`. All sub-commands are registered with Cobra. If the binary is launched with no arguments and the GUI build is active, it enters the auto-launch path (double-click behavior). In a headless build with no arguments, it prints a usage message and waits for Enter.
 
+Every command accepts `--log-file <path>`, which appends stdout, stderr, logs and crash output to that file with colors off.
+
+When the Windows Service Control Manager starts the binary, it runs its command line (for example `run-local --headless --config … --log-file …`) as a service. Stop and Shutdown cancel the command and wait for in-flight jobs; an error exit is reported as a service-specific exit code so the service's recovery actions apply.
+
 ---
 
 ## `run`
@@ -41,11 +45,11 @@ workflowfiesta-runner run-local [flags]
 
 | Flag | Default | Description |
 |---|---|---|
-| `--config` | `~/.workflowfiesta/runner.yaml` | Path to `runner.yaml` |
+| `--config` | `~/.workflowfiesta/runner.yaml` | Path to `runner.yaml`; `credentials.env` is read from the same folder |
 | `--headless` | `false` | Disable GUI; use terminal y/n approval prompts instead |
 
 **Requirements:**
-- `WORKFLOWFIESTA_TOKEN` must be set.
+- `WORKFLOWFIESTA_TOKEN` must be set, or present in `credentials.env` next to `runner.yaml`.
 - A `runner.yaml` must exist (create with `init-local` or `register-local`). If it does not exist, defaults are used.
 
 **Behavior:**
@@ -61,7 +65,7 @@ workflowfiesta-runner run-local [flags]
 Register this machine as a self-hosted runner using a one-time registration code issued from the WorkflowFiesta web UI (Runners → "Set up a runner").
 
 ```
-workflowfiesta-runner register --code <registration-code> [--api-url <url>]
+workflowfiesta-runner register --code <registration-code> [--api-url <url>] [--config <path>]
 ```
 
 **Flags:**
@@ -70,11 +74,12 @@ workflowfiesta-runner register --code <registration-code> [--api-url <url>]
 |---|---|---|---|
 | `--code` | Yes | — | One-time registration code from the web UI (starts with `RNR-`). The runner name and organization are embedded in the code. |
 | `--api-url` | No | `https://app.workflowfiesta.com` | Full URL of the WorkflowFiesta API. Also read from `WORKFLOWFIESTA_API_URL`. |
+| `--config` | No | — | Path to the `runner.yaml` that `run-local --config` will use. Credentials are saved to `credentials.env` in the same folder. |
 
 **Behavior:**
 - POSTs `{ "code": "<code>" }` to `<api-url>/api/runner/register`.
-- On success, prints the runner UID, name, token, and the `export` commands to paste into a shell.
-- Does NOT write credentials to disk; the user must set environment variables or save to `~/.workflowfiesta/credentials.env` manually.
+- With `--config`, writes `credentials.env` (shell export lines, mode 0600) next to that `runner.yaml` and prints the `run-local` start command without the token.
+- Without `--config`, prints the runner UID, name, token, and the `export` commands to paste into a shell; nothing is written to disk.
 
 ---
 

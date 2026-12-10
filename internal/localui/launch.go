@@ -8,7 +8,6 @@ import (
 	"image/color"
 	"net/url"
 	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -41,7 +40,7 @@ const HasGUI = true
 // Keeping startFn as a callback avoids an import cycle between localui and
 // the runner package (executor/local.go imports localui for approval prompts).
 func RunAutoLaunch(configPath string, startFn func(*config.Config) *StatusWindow) {
-	cfg := config.Load() // auto-loads ~/.workflowfiesta/credentials.env if no env vars
+	cfg := config.Load(config.CredentialsPath(configPath))
 
 	a := getApp()
 
@@ -451,15 +450,6 @@ func showFirstRunWizard(a fyne.App, configPath string, startFn func(*config.Conf
 			dialog.ShowError(fmt.Errorf("save config: %w", err), win)
 			return
 		}
-		credPath := filepath.Join(filepath.Dir(configPath), "credentials.env")
-		if err := writeCredentials(credPath, regResult); err != nil {
-			dialog.ShowError(fmt.Errorf("save credentials: %w", err), win)
-			return
-		}
-
-		// Show transition screen, then check/install Python before starting the runner.
-		setStep(3)
-
 		cfg := &config.Config{
 			APIURL:       regResult.APIURL,
 			Token:        regResult.Token,
@@ -468,6 +458,13 @@ func showFirstRunWizard(a fyne.App, configPath string, startFn func(*config.Conf
 			ExecutorType: "local",
 			LocalConfig:  localCfg,
 		}
+		if err := config.WriteCredentialsFile(config.CredentialsPath(configPath), cfg); err != nil {
+			dialog.ShowError(fmt.Errorf("save credentials: %w", err), win)
+			return
+		}
+
+		// Show transition screen, then check/install Python before starting the runner.
+		setStep(3)
 
 		go func() {
 			// Carried into the status window's log so it survives the wizard

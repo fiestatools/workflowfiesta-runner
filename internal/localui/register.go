@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -563,8 +562,14 @@ func RunRegisterWizard(configPath string) (*RegistrationResult, error) {
 			return
 		}
 
-		credPath := filepath.Join(filepath.Dir(configPath), "credentials.env")
-		if err := writeCredentials(credPath, regResult); err != nil {
+		credPath := config.CredentialsPath(configPath)
+		credentials := &config.Config{
+			APIURL:   regResult.APIURL,
+			Token:    regResult.Token,
+			RunnerID: regResult.RunnerUID,
+			Name:     regResult.RunnerName,
+		}
+		if err := config.WriteCredentialsFile(credPath, credentials); err != nil {
 			dialog.ShowError(fmt.Errorf("save credentials: %w", err), win)
 			return
 		}
@@ -804,22 +809,6 @@ func friendlyHTTPError(status int, body []byte) error {
 		}
 		return fmt.Errorf("unexpected response from server (HTTP %d)", status)
 	}
-}
-
-// writeCredentials saves shell export lines to credPath (mode 0600).
-func writeCredentials(credPath string, r *RegistrationResult) error {
-	dir := filepath.Dir(credPath)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
-	}
-	if home, err := os.UserHomeDir(); err == nil {
-		_ = platform.SetHidden(filepath.Join(home, ".workflowfiesta"))
-	}
-	content := fmt.Sprintf(
-		"export WORKFLOWFIESTA_API_URL=%s\nexport WORKFLOWFIESTA_TOKEN=%s\nexport WORKFLOWFIESTA_RUNNER_ID=%s\nexport WORKFLOWFIESTA_RUNNER_NAME=%s\n",
-		r.APIURL, r.Token, r.RunnerUID, r.RunnerName,
-	)
-	return os.WriteFile(credPath, []byte(content), 0o600)
 }
 
 // frontendURLFrom maps an API URL to its frontend counterpart.

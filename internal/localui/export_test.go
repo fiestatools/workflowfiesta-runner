@@ -38,9 +38,6 @@ func NewTestApprovalWindowFull(req ApprovalRequest) (win fyne.Window, allow, den
 // HTTP layer by pointing at a test server.
 var RegisterAPI = callRegisterAPI
 
-// WriteCredentials exposes writeCredentials for tests.
-var WriteCredentials = writeCredentials
-
 // FrontendURLFrom exposes frontendURLFrom for tests.
 var FrontendURLFrom = frontendURLFrom
 

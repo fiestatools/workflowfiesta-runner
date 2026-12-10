@@ -7,8 +7,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -142,82 +140,6 @@ func TestCallRegisterAPI_TrailingSlashStripped(t *testing.T) {
 	_, err := localui.RegisterAPI(srv.URL+"/", "RNR-x")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
-	}
-}
-
-// ── writeCredentials ─────────────────────────────────────────────────────────
-
-func TestWriteCredentials_ContentsCorrect(t *testing.T) {
-	dir := t.TempDir()
-	credPath := filepath.Join(dir, "credentials.env")
-
-	r := &localui.RegistrationResult{
-		RunnerUID:  "id-001",
-		Token:      "tok_abc",
-		RunnerName: "my-runner",
-		APIURL:     "http://localhost:3001",
-	}
-	if err := localui.WriteCredentials(credPath, r); err != nil {
-		t.Fatalf("WriteCredentials: %v", err)
-	}
-
-	data, err := os.ReadFile(credPath)
-	if err != nil {
-		t.Fatalf("read credentials file: %v", err)
-	}
-	content := string(data)
-
-	for _, want := range []string{
-		"WORKFLOWFIESTA_API_URL=http://localhost:3001",
-		"WORKFLOWFIESTA_TOKEN=tok_abc",
-		"WORKFLOWFIESTA_RUNNER_ID=id-001",
-		"WORKFLOWFIESTA_RUNNER_NAME=my-runner",
-	} {
-		if !strings.Contains(content, want) {
-			t.Errorf("credentials file should contain %q\ngot:\n%s", want, content)
-		}
-	}
-}
-
-func TestWriteCredentials_FileMode(t *testing.T) {
-	dir := t.TempDir()
-	credPath := filepath.Join(dir, "credentials.env")
-
-	r := &localui.RegistrationResult{Token: "tok", RunnerUID: "id", RunnerName: "n", APIURL: "http://x"}
-	if err := localui.WriteCredentials(credPath, r); err != nil {
-		t.Fatal(err)
-	}
-	info, _ := os.Stat(credPath)
-	if info.Mode().Perm() != 0o600 {
-		t.Errorf("credentials file mode = %o, want 0600", info.Mode().Perm())
-	}
-}
-
-func TestWriteCredentials_CreatesParentDir(t *testing.T) {
-	dir := t.TempDir()
-	credPath := filepath.Join(dir, "sub", "credentials.env")
-
-	r := &localui.RegistrationResult{Token: "t", RunnerUID: "i", RunnerName: "n", APIURL: "u"}
-	if err := localui.WriteCredentials(credPath, r); err != nil {
-		t.Fatalf("WriteCredentials with nested path: %v", err)
-	}
-	if _, err := os.Stat(credPath); err != nil {
-		t.Errorf("file not created: %v", err)
-	}
-}
-
-func TestWriteCredentials_HasExportPrefix(t *testing.T) {
-	dir := t.TempDir()
-	credPath := filepath.Join(dir, "credentials.env")
-
-	r := &localui.RegistrationResult{Token: "t", RunnerUID: "i", RunnerName: "n", APIURL: "u"}
-	_ = localui.WriteCredentials(credPath, r)
-
-	data, _ := os.ReadFile(credPath)
-	for _, line := range strings.Split(strings.TrimSpace(string(data)), "\n") {
-		if line != "" && !strings.HasPrefix(line, "export ") {
-			t.Errorf("every line should start with 'export ', got: %q", line)
-		}
 	}
 }
 

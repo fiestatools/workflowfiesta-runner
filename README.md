@@ -122,6 +122,40 @@ workflowfiesta-runner run-local
 
 See [docs/local-mode.md](docs/local-mode.md) for full configuration.
 
+### As a Windows service
+
+The runner can run as a Windows service under any account you choose, such as a domain user, a group managed service account or `NT AUTHORITY\NetworkService`. It keeps running after you log out, and jobs run with that account's permissions. In an elevated PowerShell, with the headless binary saved as `C:\Program Files\WorkflowFiesta\workflowfiesta-runner.exe`:
+
+```powershell
+$dir = 'C:\ProgramData\WorkflowFiesta'
+$exe = 'C:\Program Files\WorkflowFiesta\workflowfiesta-runner.exe'
+
+New-Item -ItemType Directory -Force $dir | Out-Null
+icacls $dir /inheritance:r /grant:r '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-18:(OI)(CI)F' 'CORP\svc-runner:(OI)(CI)M'
+
+& $exe register --code RNR-xxxxxxx-xxxxxxx-xxx --config "$dir\runner.yaml"
+
+@"
+confirm: never
+allowed_paths:
+  - C:\WorkflowFiesta\work
+"@ | Set-Content -Encoding ASCII "$dir\runner.yaml"
+
+New-Service -Name WorkflowFiestaRunner -DisplayName 'WorkflowFiesta Runner' -StartupType Automatic `
+  -BinaryPathName "`"$exe`" run-local --headless --config `"$dir\runner.yaml`" --log-file `"$dir\runner.log`"" `
+  -Credential (Get-Credential CORP\svc-runner)
+sc.exe failure WorkflowFiestaRunner reset= 86400 actions= restart/60000
+sc.exe failureflag WorkflowFiestaRunner 1
+Start-Service WorkflowFiestaRunner
+```
+
+- `register --config` saves the token to `credentials.env` next to `runner.yaml`, and `run-local --config` reads it from there. The `icacls` line limits the folder to administrators, SYSTEM and the service account.
+- A service has no terminal to answer approval prompts, so jobs that need approval are denied unless `runner.yaml` sets `confirm: never`. Blocked patterns still apply, and Windows has no sandbox, so the service account's permissions are the boundary.
+- `--log-file` is the only place a service's output goes.
+- The account needs the "Log on as a service" right. The Log On tab in `services.msc` grants it automatically; `New-Service` does not. For a group managed service account or a built-in account, drop `-Credential` and pick the account on that tab.
+- `sc.exe failure` and `failureflag` restart the runner a minute after it crashes or exits with an error.
+- To remove it: `Stop-Service WorkflowFiestaRunner; sc.exe delete WorkflowFiestaRunner`.
+
 ### As a Docker container
 
 Mount the Docker socket so the runner can start job containers.
@@ -187,8 +221,10 @@ On macOS/Windows, double-click the GUI binary. If no token is saved, the first-r
 ```
 workflowfiesta-runner run                         Start the runner (Docker/Kubernetes)
 workflowfiesta-runner run-local [--headless]       Start in local executor mode
-workflowfiesta-runner register --code <code>       Register using a one-time code
+workflowfiesta-runner register --code <code>       Register using a one-time code (--config <runner.yaml> saves the credentials)
 workflowfiesta-runner register-local               Register + configure local mode (GUI wizard)
 workflowfiesta-runner init-local                   Configure local mode without re-registering (GUI wizard)
 workflowfiesta-runner version                      Print version
 ```
+
+Every command accepts `--log-file <path>` to append all output to a file.

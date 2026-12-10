@@ -1,6 +1,7 @@
 package config
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -36,10 +37,29 @@ func CredentialsFilePath() string {
 	return filepath.Join(home, ".workflowfiesta", "credentials.env")
 }
 
-// applyCredentialsFile reads ~/.workflowfiesta/credentials.env (written by the
-// GUI registration wizard) and fills in any fields not already set via env vars.
-func applyCredentialsFile(cfg *Config) {
-	data, err := os.ReadFile(CredentialsFilePath())
+func CredentialsPath(configPath string) string {
+	return filepath.Join(filepath.Dir(configPath), "credentials.env")
+}
+
+func WriteCredentialsFile(path string, cfg *Config) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+
+	content := fmt.Sprintf(
+		"export WORKFLOWFIESTA_API_URL=%s\nexport WORKFLOWFIESTA_TOKEN=%s\nexport WORKFLOWFIESTA_RUNNER_ID=%s\nexport WORKFLOWFIESTA_RUNNER_NAME=%s\n",
+		cfg.APIURL,
+		cfg.Token,
+		cfg.RunnerID,
+		cfg.Name,
+	)
+	return os.WriteFile(path, []byte(content), 0o600)
+}
+
+// applyCredentialsFile reads a credentials.env file (written by `register --config`
+// or the GUI registration wizard) and fills in any fields not already set via env vars.
+func applyCredentialsFile(cfg *Config, path string) {
+	data, err := os.ReadFile(path)
 	if err != nil {
 		return
 	}
@@ -63,7 +83,7 @@ func applyCredentialsFile(cfg *Config) {
 	}
 }
 
-func Load() *Config {
+func Load(credentialsPath string) *Config {
 	labels := []string{}
 	if raw := os.Getenv("WORKFLOWFIESTA_LABELS"); raw != "" {
 		for _, l := range strings.Split(raw, ",") {
@@ -120,7 +140,7 @@ func Load() *Config {
 
 	// Fall back to the saved credentials file if no token was found in env vars.
 	if cfg.Token == "" {
-		applyCredentialsFile(cfg)
+		applyCredentialsFile(cfg, credentialsPath)
 	}
 
 	return cfg

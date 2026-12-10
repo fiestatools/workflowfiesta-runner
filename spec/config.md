@@ -57,7 +57,7 @@ Configuration is loaded by `internal/config.Load()` at startup. Values are read 
 
 ## Credentials File Fallback
 
-When `WORKFLOWFIESTA_TOKEN` is not set in the environment, the runner reads `~/.workflowfiesta/credentials.env`. This file is written automatically by the GUI registration wizard and by `register-local`.
+When `WORKFLOWFIESTA_TOKEN` is not set in the environment, the runner reads `credentials.env` from the folder that holds `runner.yaml`: `~/.workflowfiesta/` by default, or the folder of `run-local --config`. `run` always uses `~/.workflowfiesta/`. This file is written automatically by the GUI registration wizard, by `register-local`, and by `register --config`.
 
 **File format** (shell export lines, one per line):
 ```bash
@@ -103,6 +103,6 @@ type Config struct {
 
 | Path | Mode | Written by |
 |---|---|---|
-| `~/.workflowfiesta/credentials.env` | 0600 | GUI wizard (`register-local`, auto-launch wizard) |
+| `~/.workflowfiesta/credentials.env` | 0600 | GUI wizard (`register-local`, auto-launch wizard), or next to `runner.yaml` via `register --config` |
 | `~/.workflowfiesta/runner.yaml` | 0600 | `init-local`, `register-local`, Settings window save |
 | `~/.workflowfiesta/audit.log` | 0600 | Local executor (one JSON line per job) |
