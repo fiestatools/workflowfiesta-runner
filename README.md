@@ -122,6 +122,34 @@ workflowfiesta-runner run-local
 
 See [docs/local-mode.md](docs/local-mode.md) for full configuration.
 
+### As a native Windows service
+
+Install Git for Windows system-wide and place the headless runner executable in an administrator-managed directory such as `C:\Program Files\WorkflowFiesta`. In an elevated PowerShell window in that directory:
+
+```powershell
+.\workflowfiesta-runner-windows-amd64.exe service install
+```
+
+This registers **WorkflowFiesta Runner** for automatic startup under the virtual account `NT SERVICE\WorkflowFiestaRunner`. Before the first start:
+
+1. Place the four `WORKFLOWFIESTA_...` settings printed by [registration](#registration) in `C:\ProgramData\WorkflowFiesta\credentials.env` (one `KEY=value` per line). The service accepts UTF-8 (with or without a BOM) and BOM-marked UTF-16 from Windows PowerShell 5.1. Restrict access to administrators and the selected service identity.
+2. Place your [local execution policy](docs/local-mode.md) in `C:\ProgramData\WorkflowFiesta\runner.yaml`. Configure an absolute work directory and audit log and grant the service identity access to those locations. The service reads the specified machine configuration on each start. The default `confirm: destructive` policy can flag shell redirection (including `2>&1`) or a comparison containing `>`. The service immediately denies jobs that require an interactive decision and reports why. Run those jobs in an attended session or review their policy with the administrator.
+3. To use a domain user, set **Services → WorkflowFiesta Runner → Properties → Log On** and enter its credentials there. For a group managed service account provisioned for this host, the install command accepts `--account 'DOMAIN\Account$'`. Ensure the chosen identity has **Log on as a service** and the required resource permissions. For remote SQL Server with Integrated Security, grant the dedicated domain user or gMSA the required SQL permissions. On a domain-joined runner host, the default virtual account authenticates to remote servers as the computer account (`DOMAIN\HOST$`). Granting that account SQL access also grants it to other services using the same network identity. The local `NT SERVICE\WorkflowFiestaRunner` name applied to the same-host SQL pilot. [Microsoft’s virtual account guidance](https://learn.microsoft.com/en-us/sql/database-engine/configure-windows/configure-windows-service-accounts-and-permissions#virtual-accounts)
+
+```powershell
+Start-Service WorkflowFiestaRunner
+Get-Service WorkflowFiestaRunner
+```
+
+For custom file locations, pass `--config` and `--credentials` to `service install`. For startup failures and runtime warnings or errors (including poll failures and approval denials), open the Windows Application event log and filter by source `WorkflowFiestaRunner`. To verify remote SQL access, dispatch a job after reboot using the intended database connection and check `SELECT ORIGINAL_LOGIN()` and a read from an authorized table.
+
+```powershell
+Stop-Service WorkflowFiestaRunner
+.\workflowfiesta-runner-windows-amd64.exe service uninstall
+```
+
+Uninstall removes the service registration and its event source. Administrators manage the registration credentials, local configuration, and logs separately.
+
 ### As a Docker container
 
 Mount the Docker socket so the runner can start job containers.

@@ -429,6 +429,7 @@ var runLocalCmd = &cobra.Command{
 
 		cfg.ExecutorType = "local"
 		cfg.LocalConfig = localCfg
+		cfg.LocalConfigPath = configPath
 		applyNamedAuditLog(cfg, localCfg, configPath)
 
 		log.Infof("Starting WorkflowFiesta runner in local mode (version %s)", version)

@@ -128,6 +128,7 @@ type LocalConfig struct {
 	Interpreters map[string]string `yaml:"interpreters,omitempty"`
 
 	// Runtime-only fields — not persisted to YAML.
+	Unattended bool   `yaml:"-"` // Service sessions cannot prompt a local operator.
 	Headless   bool   `yaml:"-"`
 	RunnerName string `yaml:"-"`
 }
@@ -169,19 +170,28 @@ func Default() *LocalConfig {
 		ConfirmTimeout:  120,
 		SoundOnApproval: false,
 		BlockedPatterns: defaultBlockedPatterns(),
-		Sandbox:  "none",
-		AuditLog: auditLog,
+		Sandbox:         "none",
+		AuditLog:        auditLog,
 	}
 }
 
 // Load reads the YAML config from path, applies defaults for missing fields,
 // and expands ~ in paths. Returns defaults if the file does not exist.
 func Load(path string) (*LocalConfig, error) {
+	return load(path, true)
+}
+
+// LoadRequired requires an on-disk policy for unattended execution.
+func LoadRequired(path string) (*LocalConfig, error) {
+	return load(path, false)
+}
+
+func load(path string, allowMissing bool) (*LocalConfig, error) {
 	cfg := Default()
 
 	data, err := os.ReadFile(path)
 	if err != nil {
-		if os.IsNotExist(err) {
+		if allowMissing && os.IsNotExist(err) {
 			return cfg, nil
 		}
 		return nil, fmt.Errorf("read config %s: %w", path, err)

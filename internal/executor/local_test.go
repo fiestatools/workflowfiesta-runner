@@ -673,3 +673,20 @@ func TestBlockedPatternCheck_NonDevPatternsStillBlockOnWindows(t *testing.T) {
 		t.Error("rm -rf / must still be blocked on Windows — skip is only for /dev/ patterns")
 	}
 }
+
+func TestUnattendedDeniesJobRequiringConfirmation(t *testing.T) {
+	e := testExecutor(func(c *localconfig.LocalConfig) { c.Unattended = true; c.ConfirmNeverTimeout = true })
+	out := make(chan string, 1)
+	code, err := e.Execute(context.Background(), Input{JobID: "service-test", Script: "echo ok 2>&1 | tail", OutputChan: out})
+	if err != nil || code != 1 {
+		t.Fatalf("expected denial, got code %d, err %v", code, err)
+	}
+	select {
+	case msg := <-out:
+		if !strings.Contains(msg, "requires interactive approval") {
+			t.Fatalf("unexpected denial: %s", msg)
+		}
+	default:
+		t.Fatal("missing job output")
+	}
+}

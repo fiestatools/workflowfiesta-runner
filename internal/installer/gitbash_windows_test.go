@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 )
-.
+
 func TestInstallGitBash_FallsBackWhenWingetMissing(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 

@@ -2,7 +2,7 @@
 workflowfiesta-runner
 workflowfiesta-runner-gui
 workflowfiesta-runner-*
-runner
+/runner
 runner.exe
 *.exe
 *.dll

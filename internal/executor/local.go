@@ -118,6 +118,12 @@ func (e *localExecutor) Execute(ctx context.Context, input Input) (int, error) {
 
 	// Layer 2: Confirmation gate.
 	if e.needsConfirmation(input.Script) {
+		if e.localCfg.Unattended {
+			log.Warnf("[local] job %s denied: confirmation required in an unattended service (confirm=%s)", input.JobID, e.localCfg.Confirm)
+			e.writeAudit(auditEntry{Time: start.UTC().Format(time.RFC3339), JobID: input.JobID, Script: input.Script, Decision: "denied", Reason: "unattended_confirmation_required"})
+			emit("[runner] job denied: this script requires interactive approval. Run it in an attended runner session or ask the administrator to review the service execution policy.\n")
+			return 1, nil
+		}
 		log.Infof("[local] job %s requires approval (confirm=%s)", input.JobID, e.localCfg.Confirm)
 		if e.apiClient != nil {
 			_ = e.apiClient.ReportApprovalPending(input.JobID, e.localCfg.RunnerName, e.localCfg.ConfirmNeverTimeout)
