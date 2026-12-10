@@ -8,6 +8,9 @@ import (
 	"strconv"
 	"strings"
 
+	"golang.org/x/text/encoding/unicode"
+	"golang.org/x/text/transform"
+
 	"workflowfiesta-runner/internal/localconfig"
 )
 
@@ -43,7 +46,12 @@ func readCredentials(cfg *Config, path string) error {
 	if err != nil {
 		return err
 	}
-	for _, line := range strings.Split(string(data), "\n") {
+	// Windows PowerShell can write UTF-8 or UTF-16 with a byte-order mark.
+	contents, _, err := transform.String(unicode.BOMOverride(transform.Nop), string(data))
+	if err != nil {
+		return fmt.Errorf("decode credentials %s: %w", path, err)
+	}
+	for _, line := range strings.Split(contents, "\n") {
 		line = strings.TrimSpace(line)
 		line = strings.TrimPrefix(line, "export ")
 		kv := strings.SplitN(line, "=", 2)
@@ -139,7 +147,6 @@ func loadEnvironment() *Config {
 		LocalConfigPath:     localConfigPath,
 		MaxConcurrentJobs:   maxConcurrentJobs,
 	}
-
 }
 
 func getEnv(key, defaultVal string) string {

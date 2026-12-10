@@ -128,6 +128,7 @@ type LocalConfig struct {
 	Interpreters map[string]string `yaml:"interpreters,omitempty"`
 
 	// Runtime-only fields — not persisted to YAML.
+	Unattended bool   `yaml:"-"` // Service sessions cannot prompt a local operator.
 	Headless   bool   `yaml:"-"`
 	RunnerName string `yaml:"-"`
 }

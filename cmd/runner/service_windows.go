@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"time"
 
+	log "github.com/sirupsen/logrus"
 	"github.com/spf13/cobra"
 	"golang.org/x/sys/windows/svc"
 	"golang.org/x/sys/windows/svc/eventlog"
@@ -80,7 +81,7 @@ func installService(files serviceFiles, account string) error {
 		return fmt.Errorf("install %s: %w", serviceName, err)
 	}
 	defer s.Close()
-	if err := eventlog.InstallAsEventCreate(serviceName, eventlog.Error|eventlog.Info); err != nil {
+	if err := eventlog.InstallAsEventCreate(serviceName, eventlog.Error|eventlog.Warning|eventlog.Info); err != nil {
 		return errors.Join(fmt.Errorf("register event source: %w", err), s.Delete())
 	}
 	return nil
@@ -127,8 +128,37 @@ func (files serviceFiles) prepare() (*runner.Runner, error) {
 	cfg.LocalConfigPath = files.configPath
 	cfg.LocalConfig = policy
 	policy.Headless = true
+	policy.Unattended = true
+	if policy.Confirm != "never" {
+		log.Warnf("Service confirmation policy is %q. Jobs requiring interactive approval will be denied.", policy.Confirm)
+	}
 	localui.Headless = true
 	return runner.New(cfg), nil
+}
+
+// Only service processes install this hook. Open the event source for each
+// warning so background workers can finish logging during SCM shutdown.
+type serviceWarnings struct{}
+
+func (serviceWarnings) Levels() []log.Level {
+	return []log.Level{log.WarnLevel, log.ErrorLevel, log.FatalLevel, log.PanicLevel}
+}
+
+func (serviceWarnings) Fire(entry *log.Entry) error {
+	events, err := eventlog.Open(serviceName)
+	if err != nil {
+		return err
+	}
+	defer events.Close()
+	// Preserve structured error and job fields without terminal formatting.
+	text, err := (&log.TextFormatter{DisableColors: true, DisableTimestamp: true}).Format(entry)
+	if err != nil {
+		return err
+	}
+	if entry.Level == log.WarnLevel {
+		return events.Warning(1, string(text))
+	}
+	return events.Error(1, string(text))
 }
 
 func (files serviceFiles) Execute(_ []string, controls <-chan svc.ChangeRequest, status chan<- svc.Status) (bool, uint32) {
@@ -138,6 +168,7 @@ func (files serviceFiles) Execute(_ []string, controls <-chan svc.ChangeRequest,
 		return true, 1
 	}
 	defer events.Close()
+	log.AddHook(serviceWarnings{})
 	r, err := files.prepare()
 	if err != nil {
 		_ = events.Error(1, err.Error())

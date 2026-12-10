@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	"golang.org/x/text/encoding/unicode"
+
 	"workflowfiesta-runner/internal/config"
 )
 
@@ -76,5 +78,37 @@ func TestLoadFromCredentialsIsolatesServiceRegistration(t *testing.T) {
 	}
 	if cfg.Token != "service=token" || cfg.RunnerID != "my-id" || cfg.APIURL != config.DefaultAPIURL {
 		t.Fatal("did not load the service registration in isolation")
+	}
+}
+
+func TestLoadPowerShellCredentials(t *testing.T) {
+	const registration = "WORKFLOWFIESTA_TOKEN=test-token\r\nWORKFLOWFIESTA_RUNNER_NAME=Montréal\r\n"
+	for _, tc := range []struct {
+		name     string
+		encoding unicode.Endianness
+	}{{"UTF16LE", unicode.LittleEndian}, {"UTF16BE", unicode.BigEndian}} {
+		t.Run(tc.name, func(t *testing.T) {
+			data, err := unicode.UTF16(tc.encoding, unicode.UseBOM).NewEncoder().Bytes([]byte(registration))
+			if err != nil {
+				t.Fatal(err)
+			}
+			checkRegistration(t, data)
+		})
+	}
+	t.Run("UTF8BOM", func(t *testing.T) { checkRegistration(t, []byte("\ufeff"+registration)) })
+}
+
+func checkRegistration(t *testing.T, data []byte) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "credentials.env")
+	if err := os.WriteFile(path, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := config.LoadFromCredentials(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Token != "test-token" || cfg.Name != "Montréal" {
+		t.Fatal("failed to decode token-first registration with Unicode name")
 	}
 }
