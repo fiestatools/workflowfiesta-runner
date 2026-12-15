@@ -198,7 +198,7 @@ jobs:
             -name "WorkflowFiesta Runner" \
             -appID com.fiestatools.workflowfiesta-runner \
             -exe workflowfiesta-runner-darwin-arm64-gui \
-            -appVersion "$(echo '${{ github.ref_name }}' | sed 's/^v//')"
+            -appVersion "${GITHUB_REF_NAME#[vV]}"
           mv "WorkflowFiesta Runner.app" workflowfiesta-runner-darwin-arm64-gui.app
           # Tray-only app: no Dock icon / app-switcher entry.
           plutil -insert LSUIElement -bool true \
@@ -240,7 +240,7 @@ jobs:
             -name "WorkflowFiesta Runner" \
             -appID com.fiestatools.workflowfiesta-runner \
             -exe workflowfiesta-runner-darwin-amd64-gui \
-            -appVersion "$(echo '${{ github.ref_name }}' | sed 's/^v//')"
+            -appVersion "${GITHUB_REF_NAME#[vV]}"
           mv "WorkflowFiesta Runner.app" workflowfiesta-runner-darwin-amd64-gui.app
           # Tray-only app: no Dock icon / app-switcher entry.
           plutil -insert LSUIElement -bool true \
