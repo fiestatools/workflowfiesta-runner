@@ -249,7 +249,7 @@ func TestExpandTilde_NoTilde(t *testing.T) {
 func TestExpandTilde_TildeSlash(t *testing.T) {
 	home, _ := os.UserHomeDir()
 	got := expandTilde("~/foo")
-	want := home + "/foo"
+	want := filepath.Join(home, "foo")
 	if got != want {
 		t.Errorf("expandTilde(~/foo) = %q, want %q", got, want)
 	}
