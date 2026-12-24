@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 
@@ -316,6 +317,29 @@ var runCmd = &cobra.Command{
 	},
 }
 
+// grantServiceRead lets an installed Windows service read a credentials file.
+// Replaced in service_windows.go.
+var grantServiceRead = func(path string) error { return nil }
+
+// createPrivateFile is replaced in tests.
+var createPrivateFile = platform.CreatePrivateFile
+
+// reserveCredentialsFile creates path before the one-time code is used, so an
+// unwritable or existing path cannot cost the user their code and token.
+func reserveCredentialsFile(path string) (*os.File, error) {
+	if err := platform.CreatePrivateDir(filepath.Dir(path)); err != nil {
+		return nil, fmt.Errorf("create credentials folder: %w", err)
+	}
+	file, err := createPrivateFile(path)
+	if errors.Is(err, os.ErrExist) {
+		return nil, fmt.Errorf("%s already exists. Move or delete it first, or choose another path. The registration code was not used", path)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("create credentials file (the registration code was not used): %w", err)
+	}
+	return file, nil
+}
+
 var registerCmd = &cobra.Command{
 	Use:   "register",
 	Short: "Register this runner using a one-time code from WorkflowFiesta",
@@ -338,6 +362,22 @@ The code embeds your organization, so you only need ONE thing: the code.`,
 			apiURL = config.DefaultAPIURL
 		}
 		apiURL = strings.TrimRight(apiURL, "/")
+
+		credentialsPath, _ := cmd.Flags().GetString("credentials")
+		var credentialsFile *os.File
+		saved := false
+		if credentialsPath != "" {
+			var err error
+			if credentialsFile, err = reserveCredentialsFile(credentialsPath); err != nil {
+				return err
+			}
+			defer func() {
+				_ = credentialsFile.Close()
+				if !saved {
+					_ = os.Remove(credentialsPath)
+				}
+			}()
+		}
 
 		body, _ := json.Marshal(map[string]string{
 			"code":          code,
@@ -383,11 +423,33 @@ The code embeds your organization, so you only need ONE thing: the code.`,
 
 		fmt.Printf("✓ Runner registered: %s\n", result.Name)
 		fmt.Printf("  UID: %s\n\n", result.UID)
+
+		var saveErr error
+		if credentialsFile != nil {
+			_, err := fmt.Fprintf(credentialsFile, "WORKFLOWFIESTA_API_URL=%s\nWORKFLOWFIESTA_TOKEN=%s\nWORKFLOWFIESTA_RUNNER_ID=%s\nWORKFLOWFIESTA_RUNNER_NAME=%s\n",
+				apiURL, result.Token, result.UID, result.Name)
+			if err = errors.Join(err, credentialsFile.Close()); err == nil {
+				saved = true
+				fmt.Printf("Credentials saved to %s\n", credentialsPath)
+				if err = grantServiceRead(credentialsPath); err != nil {
+					fmt.Printf("Warning: the Windows service may not be able to read this file: %v\n", err)
+				}
+				return nil
+			}
+			// The token is shown only once, so print it rather than lose it, but
+			// still fail so that scripts do not continue without credentials.
+			saveErr = fmt.Errorf("the runner is registered, but its credentials could not be saved to %s. Save the values printed above yourself: %w", credentialsPath, err)
+			cmd.SilenceUsage = true // Keep the token in view.
+		}
+
 		fmt.Println("Set these environment variables (or save them to ~/.workflowfiesta/credentials.env):")
 		fmt.Printf("  export WORKFLOWFIESTA_API_URL=%s\n", apiURL)
 		fmt.Printf("  export WORKFLOWFIESTA_TOKEN=%s\n", result.Token)
 		fmt.Printf("  export WORKFLOWFIESTA_RUNNER_ID=%s\n", result.UID)
 		fmt.Printf("  export WORKFLOWFIESTA_RUNNER_NAME=%s\n\n", result.Name)
+		if saveErr != nil {
+			return saveErr
+		}
 		fmt.Println("Then run: workflowfiesta-runner run")
 
 		return nil
@@ -535,6 +597,7 @@ var registerLocalCmd = &cobra.Command{
 
 func init() {
 	registerCmd.Flags().String("code", "", "One-time registration code from WorkflowFiesta (required)")
+	registerCmd.Flags().String("credentials", "", "Save the credentials to this new file instead of printing them")
 	registerCmd.Flags().String("api-url", "", "WorkflowFiesta API URL (defaults to "+config.DefaultAPIURL+", or $WORKFLOWFIESTA_API_URL)")
 
 	runLocalCmd.Flags().Bool("headless", false, "Skip GUI; use terminal y/n prompts (for SSH/CI use)")
