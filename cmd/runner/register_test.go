@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"workflowfiesta-runner/internal/config"
+	"workflowfiesta-runner/internal/platform"
 )
 
 func TestRegisterSavesCredentials(t *testing.T) {
@@ -56,5 +57,19 @@ func TestRegisterSavesCredentials(t *testing.T) {
 	}
 	if cfg, err := config.LoadFromCredentials(path); err != nil || cfg.Token != "tok-1" {
 		t.Fatalf("existing credentials changed: %v", err)
+	}
+
+	// Failing to save after the code is used must be reported as a failure.
+	path = filepath.Join(t.TempDir(), "credentials.env")
+	createPrivateFile = func(path string) (*os.File, error) {
+		return os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_RDONLY, 0o600)
+	}
+	defer func() { createPrivateFile = platform.CreatePrivateFile }()
+	before = requests
+	if err := register(); err == nil || requests != before+1 {
+		t.Fatalf("failed save: error %v after %d requests", err, requests-before)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("empty credentials file left behind: %v", err)
 	}
 }

@@ -321,13 +321,16 @@ var runCmd = &cobra.Command{
 // Replaced in service_windows.go.
 var grantServiceRead = func(path string) error { return nil }
 
+// createPrivateFile is replaced in tests.
+var createPrivateFile = platform.CreatePrivateFile
+
 // reserveCredentialsFile creates path before the one-time code is used, so an
 // unwritable or existing path cannot cost the user their code and token.
 func reserveCredentialsFile(path string) (*os.File, error) {
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+	if err := platform.CreatePrivateDir(filepath.Dir(path)); err != nil {
 		return nil, fmt.Errorf("create credentials folder: %w", err)
 	}
-	file, err := platform.CreatePrivateFile(path)
+	file, err := createPrivateFile(path)
 	if errors.Is(err, os.ErrExist) {
 		return nil, fmt.Errorf("%s already exists. Move or delete it first, or choose another path. The registration code was not used", path)
 	}
@@ -421,6 +424,7 @@ The code embeds your organization, so you only need ONE thing: the code.`,
 		fmt.Printf("✓ Runner registered: %s\n", result.Name)
 		fmt.Printf("  UID: %s\n\n", result.UID)
 
+		var saveErr error
 		if credentialsFile != nil {
 			_, err := fmt.Fprintf(credentialsFile, "WORKFLOWFIESTA_API_URL=%s\nWORKFLOWFIESTA_TOKEN=%s\nWORKFLOWFIESTA_RUNNER_ID=%s\nWORKFLOWFIESTA_RUNNER_NAME=%s\n",
 				apiURL, result.Token, result.UID, result.Name)
@@ -432,8 +436,10 @@ The code embeds your organization, so you only need ONE thing: the code.`,
 				}
 				return nil
 			}
-			// The token is shown only once, so print it rather than lose it.
-			fmt.Printf("Warning: could not save credentials to %s: %v\n\n", credentialsPath, err)
+			// The token is shown only once, so print it rather than lose it, but
+			// still fail so that scripts do not continue without credentials.
+			saveErr = fmt.Errorf("the runner is registered, but its credentials could not be saved to %s. Save the values printed above yourself: %w", credentialsPath, err)
+			cmd.SilenceUsage = true // Keep the token in view.
 		}
 
 		fmt.Println("Set these environment variables (or save them to ~/.workflowfiesta/credentials.env):")
@@ -441,6 +447,9 @@ The code embeds your organization, so you only need ONE thing: the code.`,
 		fmt.Printf("  export WORKFLOWFIESTA_TOKEN=%s\n", result.Token)
 		fmt.Printf("  export WORKFLOWFIESTA_RUNNER_ID=%s\n", result.UID)
 		fmt.Printf("  export WORKFLOWFIESTA_RUNNER_NAME=%s\n\n", result.Name)
+		if saveErr != nil {
+			return saveErr
+		}
 		fmt.Println("Then run: workflowfiesta-runner run")
 
 		return nil

@@ -133,9 +133,9 @@ In an elevated PowerShell window in that directory, using a [registration code](
 .\workflowfiesta-runner-windows-amd64.exe service install
 ```
 
-`register --credentials` saves the token in a new file that only administrators and SYSTEM can access. It does not overwrite an existing file.
+`register --credentials` saves the token in a new file that only administrators and SYSTEM can access. Without elevation, your own user can access it too. It does not overwrite an existing file. If the file cannot be saved after registering, the command prints the token and fails.
 
-`service install` registers **WorkflowFiesta Runner** for automatic startup under the virtual account `NT SERVICE\WorkflowFiestaRunner`, and gives that account read access to the credentials and configuration. If there is no `runner.yaml`, it creates one, along with `work` and `logs` folders that the account can write to. It then lists anything that is still missing or invalid.
+`service install` registers **WorkflowFiesta Runner** for automatic startup under the virtual account `NT SERVICE\WorkflowFiestaRunner`, and gives that account read access to the credentials and configuration. If there is no `runner.yaml`, it creates one, along with `work` and `logs` folders that the account can write to. New folders are closed to other users. It then lists anything that is still missing or invalid, and any existing file or folder that belongs to another user.
 
 Before the first start:
 
@@ -148,6 +148,7 @@ If you change the Log On account after installing, give the new account access t
 ```powershell
 $account = 'DOMAIN\User'
 $dir = 'C:\ProgramData\WorkflowFiesta'
+icacls $dir /grant "${account}:RX"
 icacls "$dir\credentials.env" /grant "${account}:R"
 icacls "$dir\runner.yaml" /grant "${account}:R"
 icacls "$dir\work" /grant "${account}:(OI)(CI)M"

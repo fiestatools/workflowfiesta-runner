@@ -72,6 +72,32 @@ func TestAccountCanExecute(t *testing.T) {
 	check(true)
 }
 
+func TestCheckOwner(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "runner.yaml")
+	if err := checkOwner(path); err != nil {
+		t.Fatalf("missing file: %v", err)
+	}
+	if err := os.WriteFile(path, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkOwner(path); err != nil {
+		t.Fatalf("own file: %v", err)
+	}
+	if out, err := exec.Command("icacls", path, "/setowner", "*S-1-5-19").CombinedOutput(); err != nil {
+		t.Skipf("changing the owner needs elevation: %v\n%s", err, out)
+	}
+	if err := checkOwner(path); err == nil {
+		t.Fatal("expected a warning for a file owned by LOCAL SERVICE")
+	}
+}
+
+// Must also pass without elevation. The service is not installed here.
+func TestGrantInstalledServiceReadWithoutService(t *testing.T) {
+	if err := grantInstalledServiceRead(filepath.Join(t.TempDir(), "credentials.env")); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestCreateStarterConfig(t *testing.T) {
 	const account = `NT AUTHORITY\LOCAL SERVICE`
 	dir := filepath.Join(t.TempDir(), "it's here") // Quotes must survive YAML.

@@ -24,6 +24,7 @@ import (
 	"workflowfiesta-runner/internal/interpreter"
 	"workflowfiesta-runner/internal/localconfig"
 	"workflowfiesta-runner/internal/localui"
+	"workflowfiesta-runner/internal/platform"
 	"workflowfiesta-runner/internal/runner"
 )
 
@@ -69,7 +70,7 @@ func init() {
 		}
 		cmd.Printf("Installed %s.\n", serviceName)
 		if len(warnings) > 0 {
-			cmd.Println("\nThe service may not start until you fix the following:")
+			cmd.Println("\nFix the following before starting the service:")
 			for _, warning := range warnings {
 				cmd.Printf("  - %v\n", warning)
 			}
@@ -127,11 +128,21 @@ func installService(files serviceFiles, account string) ([]error, error) {
 	} else if created {
 		fmt.Printf("Created %s. Review it before starting the service.\n", configPath)
 	}
-	for _, path := range []string{configPath, credentialsPath} {
-		if _, err := os.Stat(path); err != nil {
+	dir := filepath.Dir(configPath)
+	for _, item := range []struct{ path, permission string }{
+		{dir, "RX"}, // This folder only. Its contents do not inherit it.
+		{configPath, "R"},
+		{credentialsPath, "R"},
+	} {
+		if _, err := os.Stat(item.path); err != nil {
 			continue // Reported by check below.
 		}
-		if err := grantAccess(path, account, "R"); err != nil {
+		if err := grantAccess(item.path, account, item.permission); err != nil {
+			warnings = append(warnings, err)
+		}
+	}
+	for _, path := range []string{dir, configPath, credentialsPath, filepath.Join(dir, "work"), filepath.Join(dir, "logs")} {
+		if err := checkOwner(path); err != nil {
 			warnings = append(warnings, err)
 		}
 	}
@@ -172,7 +183,7 @@ audit_log: '%s'
 // whether it did. It never changes an existing file.
 func createStarterConfig(path, account string) (bool, error) {
 	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+	if err := platform.CreatePrivateDir(dir); err != nil {
 		return false, fmt.Errorf("create configuration folder: %w", err)
 	}
 	file, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
@@ -189,7 +200,7 @@ func createStarterConfig(path, account string) (bool, error) {
 		return false, errors.Join(fmt.Errorf("write starter configuration: %w", err), os.Remove(path))
 	}
 	for _, folder := range []string{work, logs} {
-		if err := os.MkdirAll(folder, 0o700); err != nil {
+		if err := platform.CreatePrivateDir(folder); err != nil {
 			return true, fmt.Errorf("create %s: %w", folder, err)
 		}
 		if err := grantAccess(folder, account, "(OI)(CI)M"); err != nil {
@@ -212,21 +223,56 @@ func grantAccess(path, account, permission string) error {
 	return nil
 }
 
+// checkOwner returns an error if another user owns path. Owners can always
+// change a file's permissions, and ProgramData lets any user create files.
+// A missing path is not an error.
+func checkOwner(path string) error {
+	sd, err := windows.GetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("check the owner of %s: %w", path, err)
+	}
+	owner, _, err := sd.Owner()
+	if err != nil {
+		return fmt.Errorf("check the owner of %s: %w", path, err)
+	}
+	if owner.IsWellKnown(windows.WinBuiltinAdministratorsSid) || owner.IsWellKnown(windows.WinLocalSystemSid) {
+		return nil
+	}
+	if user, err := windows.GetCurrentProcessToken().GetTokenUser(); err == nil && owner.Equals(user.User.Sid) {
+		return nil
+	}
+	name := owner.String()
+	if account, domain, _, err := owner.LookupAccount(""); err == nil {
+		name = domain + `\` + account
+	}
+	return fmt.Errorf(`%s is owned by %s, who can change it. Review its contents and permissions, then run: icacls "%s" /setowner *S-1-5-32-544`, path, name, path)
+}
+
 // grantInstalledServiceRead covers registering after service install. If the
 // service is not installed yet, install grants the access instead.
 func grantInstalledServiceRead(path string) error {
-	m, err := mgr.Connect()
+	// Not mgr.Connect and OpenService: they request full access, which only
+	// administrators have, and register can run without elevation.
+	manager, err := windows.OpenSCManager(nil, nil, windows.SC_MANAGER_CONNECT)
 	if err != nil {
-		return fmt.Errorf("connect to Service Control Manager (run as administrator): %w", err)
+		return fmt.Errorf("connect to Service Control Manager: %w", err)
 	}
-	defer m.Disconnect()
-	s, err := m.OpenService(serviceName)
+	defer func() { _ = windows.CloseServiceHandle(manager) }()
+	name, err := windows.UTF16PtrFromString(serviceName)
+	if err != nil {
+		return err
+	}
+	handle, err := windows.OpenService(manager, name, windows.SERVICE_QUERY_CONFIG)
 	if errors.Is(err, windows.ERROR_SERVICE_DOES_NOT_EXIST) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
+	s := &mgr.Service{Name: serviceName, Handle: handle}
 	defer s.Close()
 	cfg, err := s.Config()
 	if err != nil {

@@ -75,7 +75,7 @@ workflowfiesta-runner register --code <registration-code> [--api-url <url>] [--c
 **Behavior:**
 - POSTs `{ "code": "<code>" }` to `<api-url>/api/runner/register`.
 - On success, prints the runner UID, name, token, and the `export` commands to paste into a shell.
-- With `--credentials`, creates that file before using the code, saves the credentials there instead of printing them, and removes it if registration fails. An existing file is never overwritten. On Windows only administrators, SYSTEM, and the installed service account can access it.
+- With `--credentials`, creates that file before using the code, saves the credentials there instead of printing them, and removes it if registration fails. An existing file is never overwritten. On Windows only administrators, SYSTEM, and the installed service account can access it, plus the current user when run without elevation. If saving fails after registration, it prints the credentials and exits with an error.
 - Without `--credentials`, does NOT write credentials to disk; the user must set environment variables or save to `~/.workflowfiesta/credentials.env` manually.
 
 ---
@@ -89,7 +89,7 @@ workflowfiesta-runner service install [--config <path>] [--credentials <path>] [
 workflowfiesta-runner service uninstall
 ```
 
-- `install` registers the service, creates a starter `runner.yaml` if there is none, grants the service account access, and lists missing prerequisites. It does not create credentials or start the service.
+- `install` registers the service, creates a starter `runner.yaml` if there is none, grants the service account access, and lists missing prerequisites and files owned by other users. Folders it creates are private to administrators, SYSTEM, and the service account. It does not create credentials or start the service.
 - `uninstall` removes the stopped service and its event source. It keeps the files.
 
 ---
