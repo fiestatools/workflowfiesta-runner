@@ -296,7 +296,7 @@ func TestSaveLocalScript_FiresSync(t *testing.T) {
 func TestScriptLibDir_WithOrgID(t *testing.T) {
 	h, _ := newHandler(t)
 	h.SetOrgID("org-123")
-	dir := h.scriptLibDir()
+	dir := filepath.ToSlash(h.scriptLibDir())
 	if !strings.HasSuffix(dir, "/org-123") {
 		t.Errorf("expected dir to end in /org-123, got: %s", dir)
 	}
@@ -305,7 +305,7 @@ func TestScriptLibDir_WithOrgID(t *testing.T) {
 func TestScriptLibDir_NoOrgID(t *testing.T) {
 	h, _ := newHandler(t)
 	// orgID is already "" from newHandler
-	dir := h.scriptLibDir()
+	dir := filepath.ToSlash(h.scriptLibDir())
 	if strings.Contains(dir, "/org-") {
 		t.Errorf("expected no org suffix when orgID is empty, got: %s", dir)
 	}

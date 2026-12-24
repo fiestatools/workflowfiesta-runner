@@ -33,6 +33,7 @@ $mock = Start-Job -ArgumentList $api, $log -ScriptBlock {
         $path = $context.Request.Url.AbsolutePath
         $body = (New-Object IO.StreamReader $context.Request.InputStream).ReadToEnd()
         Add-Content -LiteralPath $log -Value $path
+        if ($path -eq '/stop') { $context.Response.Close(); break }
         $status, $reply = switch -Wildcard ($path) {
             '*/register' { if ($body -match 'RNR-good') { 201, '{"uid":"id-1","token":"tok-1","name":"ci"}' } else { 400, '{"error":"bad code"}' } }
             '*/heartbeat' { 200, '{"ok":true,"orgId":"org-1"}' }
@@ -51,6 +52,11 @@ function Install([hashtable]$Options = @{}) {
     # Run it the way customers do, from downloaded text.
     & ([scriptblock]::Create((Get-Content -LiteralPath $installer -Raw))) -LocalBinary $Binary -ApiUrl $api @Options
 }
+function Assert-InstallError([string]$Expected, [string]$Message, [hashtable]$Options = @{}) {
+    $actual = Get-InstallError $Options
+    if ($actual -notlike "*$Expected*") { throw "FAILED: $Message. Expected an error containing '$Expected', got '$actual'" }
+    Write-Host "ok: $Message"
+}
 function Get-InstallError([hashtable]$Options = @{}) {
     try { Install $Options } catch { return $_.Exception.Message }
     return ''
@@ -62,8 +68,8 @@ try {
     }
     Assert ((Get-RequestCount '/ready') -gt 0) 'mock API is running'
 
-    Assert ((Get-InstallError) -like '*registration code is required*') 'a new machine needs a code'
-    Assert ((Get-InstallError @{ Code = 'RNR-bad' }) -like '*Registration failed*') 'a rejected code stops the install'
+    Assert-InstallError 'registration code is required' 'a new machine needs a code'
+    Assert-InstallError 'Registration failed' 'a rejected code stops the install' @{ Code = 'RNR-bad' }
     Assert (-not (Test-Path $credentials)) 'a rejected code leaves no credentials'
     Assert (-not (Get-Service $service -ErrorAction SilentlyContinue)) 'a rejected code installs no service'
 
@@ -86,14 +92,16 @@ try {
     Assert ((Get-Service $service).Status -eq 'Running') 'the service runs after a repair'
 
     Set-Content -LiteralPath $credentials -Value '' # Keeps the file's permissions.
-    Assert ((Get-InstallError) -like '*WORKFLOWFIESTA_TOKEN*') 'a failed start shows the reason'
+    Assert-InstallError 'WORKFLOWFIESTA_TOKEN' 'a failed start shows the reason'
 } finally {
     Stop-Service $service -ErrorAction SilentlyContinue
     $exe = Join-Path $installDir 'workflowfiesta-runner-windows-amd64.exe'
     if ((Get-Service $service -ErrorAction SilentlyContinue) -and (Test-Path $exe)) { & $exe service uninstall }
     Remove-Item $installDir, $dataDir -Recurse -Force -ErrorAction SilentlyContinue
-    Stop-Job $mock
+    # Stop-Job hangs while the listener waits for a request, so ask it to stop.
+    try { $null = Invoke-WebRequest "$api/stop" -UseBasicParsing } catch { Write-Warning "Mock API did not stop: $_" }
+    $null = Wait-Job $mock -Timeout 10
     Receive-Job $mock -ErrorAction Continue
-    Remove-Job $mock
+    Remove-Job $mock -Force
 }
 Write-Host 'All install script tests passed.'

@@ -179,6 +179,9 @@ func TestSave_CreatesParentDir(t *testing.T) {
 }
 
 func TestSave_FileMode(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows does not use Unix file modes")
+	}
 	dir := t.TempDir()
 	path := filepath.Join(dir, "runner.yaml")
 	if err := Save(Default(), path); err != nil {
@@ -358,6 +361,7 @@ func TestMigrateAuditLog_WritesWarningOnWriteFailure(t *testing.T) {
 func TestUpdateAuditLogForRunner_MigratesExistingContent(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("HOME", dir)
+	t.Setenv("USERPROFILE", dir) // Windows
 
 	stateDir := filepath.Join(dir, ".workflowfiesta")
 	if err := os.MkdirAll(stateDir, 0o700); err != nil {
@@ -389,6 +393,7 @@ func TestUpdateAuditLogForRunner_MigratesExistingContent(t *testing.T) {
 func TestUpdateAuditLogForRunner_SpacesInNameSanitized(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("HOME", dir)
+	t.Setenv("USERPROFILE", dir) // Windows
 
 	cfg := &LocalConfig{}
 	cfg.UpdateAuditLogForRunner("my mac", "abc-123")
