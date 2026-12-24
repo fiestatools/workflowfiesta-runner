@@ -130,6 +130,10 @@ Install Git for Windows system-wide and place the headless runner executable in 
 .\workflowfiesta-runner-windows-amd64.exe service install
 ```
 
+Copy the executable there rather than moving it: a file moved from `Downloads` keeps its private permissions, and the service then fails to start with "Access is denied". To repair a moved file, run `icacls <path-to-exe> /reset`.
+
+`service install` does not create the files below. It lists anything that is missing or invalid, and still installs so that you can add them afterwards.
+
 This registers **WorkflowFiesta Runner** for automatic startup under the virtual account `NT SERVICE\WorkflowFiestaRunner`. Before the first start:
 
 1. Place the four `WORKFLOWFIESTA_...` settings printed by [registration](#registration) in `C:\ProgramData\WorkflowFiesta\credentials.env` (one `KEY=value` per line). The service accepts UTF-8 (with or without a BOM) and BOM-marked UTF-16 from Windows PowerShell 5.1. Restrict access to administrators and the selected service identity.
@@ -141,7 +145,31 @@ Start-Service WorkflowFiestaRunner
 Get-Service WorkflowFiestaRunner
 ```
 
-For custom file locations, pass `--config` and `--credentials` to `service install`. For startup failures and runtime warnings or errors (including poll failures and approval denials), open the Windows Application event log and filter by source `WorkflowFiestaRunner`. To verify remote SQL access, dispatch a job after reboot using the intended database connection and check `SELECT ORIGINAL_LOGIN()` and a read from an authorized table.
+For custom file locations, pass `--config` and `--credentials` to `service install`. To verify remote SQL access, dispatch a job after reboot using the intended database connection and check `SELECT ORIGINAL_LOGIN()` and a read from an authorized table.
+
+#### Troubleshooting
+
+The Windows Application event log has the full reason for startup failures, plus runtime warnings and errors (including poll failures and approval denials). Read it before uninstalling, because uninstall removes the event source:
+
+```powershell
+Get-WinEvent -FilterHashtable @{LogName='Application'; ProviderName='WorkflowFiestaRunner'} -MaxEvents 5 | Format-List TimeCreated,Message
+```
+
+If several prerequisites are missing, the message lists all of them and the service-specific exit code is that of the first:
+
+| Exit code | Meaning |
+|---|---|
+| 20001 | The event log could not be opened |
+| 20002 | `runner.yaml` is missing, unreadable, or invalid |
+| 20003 | `credentials.env` is missing, unreadable, or has no token |
+| 20004 | Git Bash was not found. Install Git for Windows for all users |
+| 20005 | The runner stopped with an error after starting |
+
+V0.12.0 and earlier used 1 for the event log, 2 for any setup problem, and 3 for runtime errors. Windows shows unrelated text for those numbers, such as "The system cannot find the file specified".
+
+If the log is empty, the runner may not have launched. Check the System event log for entries from Service Control Manager.
+
+#### Uninstalling
 
 ```powershell
 Stop-Service WorkflowFiestaRunner
