@@ -427,7 +427,7 @@ The code embeds your organization, so you only need ONE thing: the code.`,
 			if err = errors.Join(err, credentialsFile.Close()); err == nil {
 				saved = true
 				fmt.Printf("Credentials saved to %s\n", credentialsPath)
-				if err := grantServiceRead(credentialsPath); err != nil {
+				if err = grantServiceRead(credentialsPath); err != nil {
 					fmt.Printf("Warning: the Windows service may not be able to read this file: %v\n", err)
 				}
 				return nil
