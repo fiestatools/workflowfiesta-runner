@@ -133,6 +133,18 @@ sandbox: kernel              # Landlock (Linux ≥5.13) or sandbox-exec (macOS)
 audit_log: ~/secure-runner-audit.log
 ```
 
+### Windows service
+
+`service install` creates this file at `C:\ProgramData\WorkflowFiesta\runner.yaml` if there is none. Use single quotes or no quotes around Windows paths. In double quotes, YAML treats backslashes as escapes and the file fails to load.
+
+```yaml
+allowed_paths:
+  - 'C:\ProgramData\WorkflowFiesta\work'
+
+confirm: destructive   # the service denies jobs that would need approval
+audit_log: 'C:\ProgramData\WorkflowFiesta\logs\audit.log'
+```
+
 ### Config reference
 
 | Key | Type | Default | Description |

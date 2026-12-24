@@ -61,7 +61,7 @@ workflowfiesta-runner run-local [flags]
 Register this machine as a self-hosted runner using a one-time registration code issued from the WorkflowFiesta web UI (Runners → "Set up a runner").
 
 ```
-workflowfiesta-runner register --code <registration-code> [--api-url <url>]
+workflowfiesta-runner register --code <registration-code> [--api-url <url>] [--credentials <path>]
 ```
 
 **Flags:**
@@ -70,11 +70,27 @@ workflowfiesta-runner register --code <registration-code> [--api-url <url>]
 |---|---|---|---|
 | `--code` | Yes | — | One-time registration code from the web UI (starts with `RNR-`). The runner name and organization are embedded in the code. |
 | `--api-url` | No | `https://app.workflowfiesta.com` | Full URL of the WorkflowFiesta API. Also read from `WORKFLOWFIESTA_API_URL`. |
+| `--credentials` | No | — | Save the credentials to this new file. |
 
 **Behavior:**
 - POSTs `{ "code": "<code>" }` to `<api-url>/api/runner/register`.
 - On success, prints the runner UID, name, token, and the `export` commands to paste into a shell.
-- Does NOT write credentials to disk; the user must set environment variables or save to `~/.workflowfiesta/credentials.env` manually.
+- With `--credentials`, creates that file before using the code, saves the credentials there instead of printing them, and removes it if registration fails. An existing file is never overwritten. On Windows only administrators, SYSTEM, and the installed service account can access it.
+- Without `--credentials`, does NOT write credentials to disk; the user must set environment variables or save to `~/.workflowfiesta/credentials.env` manually.
+
+---
+
+## `service` (Windows only)
+
+Manage the native Windows service, `WorkflowFiestaRunner`. See the [README](../README.md#as-a-native-windows-service) for setup, exit codes, and troubleshooting.
+
+```
+workflowfiesta-runner service install [--config <path>] [--credentials <path>] [--account <account>]
+workflowfiesta-runner service uninstall
+```
+
+- `install` registers the service, creates a starter `runner.yaml` if there is none, grants the service account access, and lists missing prerequisites. It does not create credentials or start the service.
+- `uninstall` removes the stopped service and its event source. It keeps the files.
 
 ---
 

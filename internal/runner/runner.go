@@ -532,7 +532,8 @@ func (r *Runner) applyHeartbeatOrgID(orgID string) {
 		r.toolHandler.SetSyncer(r.client)
 	}
 	// Persist org_id to runner.yaml if it changed.
-	if r.cfg.LocalConfig != nil && r.cfg.LocalConfig.OrgID != orgID {
+	// An unattended service must not rewrite the policy that restricts it.
+	if r.cfg.LocalConfig != nil && !r.cfg.LocalConfig.Unattended && r.cfg.LocalConfig.OrgID != orgID {
 		r.cfg.LocalConfig.OrgID = orgID
 		path := r.cfg.LocalConfigPath
 		if path == "" {
