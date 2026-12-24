@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -287,6 +288,9 @@ func TestWriteAudit_EmptyPath_NoError(t *testing.T) {
 }
 
 func TestWriteAudit_FileMode(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows does not use Unix file modes")
+	}
 	dir := t.TempDir()
 	logPath := dir + "/audit.log"
 	e := testExecutor(func(c *localconfig.LocalConfig) { c.AuditLog = logPath })
@@ -438,7 +442,7 @@ func TestWriteScriptTempFile_CreatesExecutableFile(t *testing.T) {
 		t.Errorf("expected %q, got %q", script, string(data))
 	}
 	info, _ := os.Stat(path)
-	if info.Mode()&0o100 == 0 {
+	if runtime.GOOS != "windows" && info.Mode()&0o100 == 0 {
 		t.Error("file should be executable")
 	}
 
@@ -627,6 +631,9 @@ func TestBlockedPatternCheck_DevNull_AllowedOnLinux(t *testing.T) {
 }
 
 func TestBlockedPatternCheck_DevSda_BlockedOnLinux(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("default patterns on Windows omit device files")
+	}
 	setOS(t, "linux")
 	e := testExecutor()
 	_, blocked := e.blockedPatternCheck(": > /dev/sda")
@@ -645,6 +652,9 @@ func TestBlockedPatternCheck_DD_DevNull_Allowed(t *testing.T) {
 }
 
 func TestBlockedPatternCheck_DD_DevSda_Blocked(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("default patterns on Windows omit device files")
+	}
 	setOS(t, "linux")
 	e := testExecutor()
 	_, blocked := e.blockedPatternCheck("dd if=/dev/zero of=/dev/sda")

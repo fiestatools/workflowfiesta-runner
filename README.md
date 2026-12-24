@@ -124,6 +124,25 @@ See [docs/local-mode.md](docs/local-mode.md) for full configuration.
 
 ### As a native Windows service
 
+#### Quick install
+
+In PowerShell opened with **Run as administrator**, using a [registration code](#registration):
+
+```powershell
+& ([scriptblock]::Create((irm https://github.com/fiestatools/workflowfiesta-runner/releases/latest/download/install-windows-server.ps1))) -Code <code>
+```
+
+The [script](scripts/install-windows-server.ps1) installs Git for Windows if it is missing, downloads the runner to `C:\Program Files\WorkflowFiesta` and verifies it, registers it, then installs and starts the service. Run it again without `-Code` to repair or upgrade the installation. It keeps your registration and configuration.
+
+| Option | Purpose |
+|---|---|
+| `-ApiUrl <url>` | Use a self-hosted instance |
+| `-Account <account>` | Use another virtual or managed service account |
+| `-NoStart` | Install without starting, for example to set a domain account first |
+| `-Version <tag>` | Install a specific release |
+
+#### Manual install
+
 Install Git for Windows for all users, and copy the headless runner executable to an administrator-managed directory such as `C:\Program Files\WorkflowFiesta`. Copy it rather than moving it: a file moved from `Downloads` keeps its private permissions, and the service then fails to start with "Access is denied". To repair a moved file, run `icacls <path-to-exe> /reset`.
 
 In an elevated PowerShell window in that directory, using a [registration code](#registration):

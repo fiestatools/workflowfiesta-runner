@@ -268,7 +268,8 @@ func expandTilde(path string) string {
 		if err != nil {
 			return path
 		}
-		return home + path[1:]
+		// Use native separators, or comparing paths fails on Windows.
+		return filepath.FromSlash(home + path[1:])
 	}
 	return path
 }

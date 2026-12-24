@@ -433,6 +433,9 @@ jobs:
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+        with:
+          path: source
       # Download signed Windows & macOS artifacts
       - uses: actions/download-artifact@v4
         with:
@@ -455,6 +458,9 @@ jobs:
           name: linux-gui
           path: dist
         continue-on-error: true
+
+      - name: Add the Windows install script
+        run: mkdir -p dist && cp source/scripts/install-windows-server.ps1 dist/
 
       - name: List artifacts
         working-directory: dist
