@@ -62,7 +62,11 @@ func TestRegisterSavesCredentials(t *testing.T) {
 	// Failing to save after the code is used must be reported as a failure.
 	path = filepath.Join(t.TempDir(), "credentials.env")
 	createPrivateFile = func(path string) (*os.File, error) {
-		return os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_RDONLY, 0o600)
+		// Reopen it, because creating a file on Windows always allows writing.
+		if err := os.WriteFile(path, nil, 0o600); err != nil {
+			return nil, err
+		}
+		return os.Open(path)
 	}
 	defer func() { createPrivateFile = platform.CreatePrivateFile }()
 	before = requests

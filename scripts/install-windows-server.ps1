@@ -165,11 +165,25 @@ try {
         Stop-Service $serviceName
         Wait-Process -Id $service.ProcessId -Timeout 30 -ErrorAction SilentlyContinue
     }
-    try {
-        Move-Item -LiteralPath $download -Destination $exe -Force
-    } catch {
-        if ($wasRunning) { Start-Service $serviceName }
-        throw
+    # The old program can stay locked for a moment after the service stops, for
+    # example by antivirus, so keep trying.
+    $deadline = (Get-Date).AddSeconds(30)
+    while ($true) {
+        try {
+            Move-Item -LiteralPath $download -Destination $exe -Force
+            break
+        } catch {
+            $reason = $_.Exception.Message
+            if ((Get-Date) -lt $deadline) {
+                Start-Sleep -Milliseconds 500
+                continue
+            }
+            if ($wasRunning) {
+                # Must not hide the reason above.
+                try { Start-Service $serviceName } catch { Write-Warning "The service could not be restarted: $($_.Exception.Message)" }
+            }
+            throw "Could not replace ${exe}: $reason"
+        }
     }
 } finally {
     Remove-Item -LiteralPath $download -Force -ErrorAction SilentlyContinue
