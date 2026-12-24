@@ -29,3 +29,27 @@ jobs:
         run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends libgl1-mesa-dev xorg-dev
       - run: go build ./...
       - run: go test -race ./...
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+      - run: go vet -tags nolocalui ./...
+        env:
+          CGO_ENABLED: "0"
+      - run: go test -tags nolocalui ./...
+        env:
+          CGO_ENABLED: "0"
+      - run: go build -tags nolocalui -o runner.exe ./cmd/runner
+        if: ${{ !cancelled() }}
+        env:
+          CGO_ENABLED: "0"
+      # Windows PowerShell 5.1, which is what servers have.
+      - name: Test the install script
+        if: ${{ !cancelled() }}
+        shell: powershell
+        run: ./scripts/test-install-windows-server.ps1 -Binary ./runner.exe
