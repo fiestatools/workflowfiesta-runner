@@ -7,7 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
 	"time"
 	"unsafe"
 
@@ -22,6 +24,7 @@ import (
 	"workflowfiesta-runner/internal/interpreter"
 	"workflowfiesta-runner/internal/localconfig"
 	"workflowfiesta-runner/internal/localui"
+	"workflowfiesta-runner/internal/platform"
 	"workflowfiesta-runner/internal/runner"
 )
 
@@ -53,6 +56,7 @@ type serviceFiles struct {
 }
 
 func init() {
+	grantServiceRead = grantInstalledServiceRead
 	var files serviceFiles
 	var account string
 	service := &cobra.Command{Use: "service", Short: "Manage the native Windows runner service"}
@@ -66,7 +70,7 @@ func init() {
 		}
 		cmd.Printf("Installed %s.\n", serviceName)
 		if len(warnings) > 0 {
-			cmd.Println("\nThe service may not start until you fix the following:")
+			cmd.Println("\nFix the following before starting the service:")
 			for _, warning := range warnings {
 				cmd.Printf("  - %v\n", warning)
 			}
@@ -116,18 +120,165 @@ func installService(files serviceFiles, account string) ([]error, error) {
 		return nil, errors.Join(fmt.Errorf("register event source: %w", err), s.Delete())
 	}
 
+	// Virtual accounts resolve only once the service exists, so files and
+	// permissions are set up after creating it.
 	var warnings []error
+	if created, err := createStarterConfig(configPath, account); err != nil {
+		warnings = append(warnings, err)
+	} else if created {
+		fmt.Printf("Created %s. Review it before starting the service.\n", configPath)
+	}
+	dir := filepath.Dir(configPath)
+	for _, item := range []struct{ path, permission string }{
+		{dir, "RX"}, // This folder only. Its contents do not inherit it.
+		{configPath, "R"},
+		{credentialsPath, "R"},
+	} {
+		if _, err := os.Stat(item.path); err != nil {
+			continue // Reported by check below.
+		}
+		if err := grantAccess(item.path, account, item.permission); err != nil {
+			warnings = append(warnings, err)
+		}
+	}
+	for _, path := range []string{dir, configPath, credentialsPath, filepath.Join(dir, "work"), filepath.Join(dir, "logs")} {
+		if err := checkOwner(path); err != nil {
+			warnings = append(warnings, err)
+		}
+	}
 	_, _, problems := serviceFiles{configPath: configPath, credentialsPath: credentialsPath}.check()
 	for _, problem := range problems {
+		if problem.exitCode == exitCredentials && errors.Is(problem.err, os.ErrNotExist) {
+			problem.err = fmt.Errorf(`%w. To create it: & "%s" register --code <code> --credentials "%s"`, problem.err, exe, credentialsPath)
+		}
 		warnings = append(warnings, problem.err)
 	}
-	// Virtual accounts resolve only once the service exists.
 	if allowed, err := accountCanExecute(exe, account); err != nil {
 		log.Debugf("check executable permissions: %v", err)
 	} else if !allowed {
 		warnings = append(warnings, fmt.Errorf(`%s may not have permission to run %s. Files moved from a user folder keep their private permissions. To fix: icacls "%s" /reset`, account, exe, exe))
 	}
 	return warnings, nil
+}
+
+// starterConfig is the runner.yaml written by service install. Single quotes keep
+// YAML from treating backslashes in Windows paths as escapes.
+const starterConfig = `# WorkflowFiesta runner service policy. Restart the service after editing.
+# All settings: https://github.com/fiestatools/workflowfiesta-runner/blob/main/docs/local-mode.md
+
+# Folders that jobs may use. Jobs start in the first one.
+allowed_paths:
+  - '%s'
+
+# destructive: deny scripts that look destructive, because nobody is present to
+#   approve them. This includes output redirection such as 2>&1.
+# never: run every script without asking. Choose this only if you trust all jobs
+#   sent to this runner.
+confirm: destructive
+
+audit_log: '%s'
+`
+
+// createStarterConfig writes a default policy and its folders, and reports
+// whether it did. It never changes an existing file.
+func createStarterConfig(path, account string) (bool, error) {
+	dir := filepath.Dir(path)
+	if err := platform.CreatePrivateDir(dir); err != nil {
+		return false, fmt.Errorf("create configuration folder: %w", err)
+	}
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if errors.Is(err, os.ErrExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("create starter configuration: %w", err)
+	}
+	work, logs := filepath.Join(dir, "work"), filepath.Join(dir, "logs")
+	quote := func(s string) string { return strings.ReplaceAll(s, "'", "''") }
+	_, err = fmt.Fprintf(file, starterConfig, quote(work), quote(filepath.Join(logs, "audit.log")))
+	if err = errors.Join(err, file.Close()); err != nil {
+		return false, errors.Join(fmt.Errorf("write starter configuration: %w", err), os.Remove(path))
+	}
+	for _, folder := range []string{work, logs} {
+		if err := platform.CreatePrivateDir(folder); err != nil {
+			return true, fmt.Errorf("create %s: %w", folder, err)
+		}
+		if err := grantAccess(folder, account, "(OI)(CI)M"); err != nil {
+			return true, err
+		}
+	}
+	return true, nil
+}
+
+// grantAccess adds an icacls permission for account, keeping existing entries.
+func grantAccess(path, account, permission string) error {
+	system, err := windows.GetSystemDirectory()
+	if err != nil {
+		return err
+	}
+	out, err := exec.Command(filepath.Join(system, "icacls.exe"), path, "/grant", account+":"+permission).CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("give %s access to %s: %w: %s", account, path, err, strings.TrimSpace(string(out)))
+	}
+	return nil
+}
+
+// checkOwner returns an error if another user owns path. Owners can always
+// change a file's permissions, and ProgramData lets any user create files.
+// A missing path is not an error.
+func checkOwner(path string) error {
+	sd, err := windows.GetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("check the owner of %s: %w", path, err)
+	}
+	owner, _, err := sd.Owner()
+	if err != nil {
+		return fmt.Errorf("check the owner of %s: %w", path, err)
+	}
+	if owner.IsWellKnown(windows.WinBuiltinAdministratorsSid) || owner.IsWellKnown(windows.WinLocalSystemSid) {
+		return nil
+	}
+	if user, err := windows.GetCurrentProcessToken().GetTokenUser(); err == nil && owner.Equals(user.User.Sid) {
+		return nil
+	}
+	name := owner.String()
+	if account, domain, _, err := owner.LookupAccount(""); err == nil {
+		name = domain + `\` + account
+	}
+	return fmt.Errorf(`%s is owned by %s, who can change it. Review its contents and permissions, then run: icacls "%s" /setowner *S-1-5-32-544`, path, name, path)
+}
+
+// grantInstalledServiceRead covers registering after service install. If the
+// service is not installed yet, install grants the access instead.
+func grantInstalledServiceRead(path string) error {
+	// Not mgr.Connect and OpenService: they request full access, which only
+	// administrators have, and register can run without elevation.
+	manager, err := windows.OpenSCManager(nil, nil, windows.SC_MANAGER_CONNECT)
+	if err != nil {
+		return fmt.Errorf("connect to Service Control Manager: %w", err)
+	}
+	defer func() { _ = windows.CloseServiceHandle(manager) }()
+	name, err := windows.UTF16PtrFromString(serviceName)
+	if err != nil {
+		return err
+	}
+	handle, err := windows.OpenService(manager, name, windows.SERVICE_QUERY_CONFIG)
+	if errors.Is(err, windows.ERROR_SERVICE_DOES_NOT_EXIST) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	s := &mgr.Service{Name: serviceName, Handle: handle}
+	defer s.Close()
+	cfg, err := s.Config()
+	if err != nil {
+		return err
+	}
+	return grantAccess(path, cfg.ServiceStartName, "R")
 }
 
 // accountCanExecute reports whether path's access list lets account, or a group

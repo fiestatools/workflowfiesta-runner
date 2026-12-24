@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"workflowfiesta-runner/internal/localconfig"
 )
 
 func TestServiceSetupReportsEveryProblem(t *testing.T) {
@@ -68,4 +70,61 @@ func TestAccountCanExecute(t *testing.T) {
 	// Users: read and execute, as inherited under Program Files.
 	icacls("/grant", "*S-1-5-32-545:RX")
 	check(true)
+}
+
+func TestCheckOwner(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "runner.yaml")
+	if err := checkOwner(path); err != nil {
+		t.Fatalf("missing file: %v", err)
+	}
+	if err := os.WriteFile(path, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkOwner(path); err != nil {
+		t.Fatalf("own file: %v", err)
+	}
+	if out, err := exec.Command("icacls", path, "/setowner", "*S-1-5-19").CombinedOutput(); err != nil {
+		t.Skipf("changing the owner needs elevation: %v\n%s", err, out)
+	}
+	if err := checkOwner(path); err == nil {
+		t.Fatal("expected a warning for a file owned by LOCAL SERVICE")
+	}
+}
+
+// Must also pass without elevation. The service is not installed here.
+func TestGrantInstalledServiceReadWithoutService(t *testing.T) {
+	if err := grantInstalledServiceRead(filepath.Join(t.TempDir(), "credentials.env")); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestCreateStarterConfig(t *testing.T) {
+	const account = `NT AUTHORITY\LOCAL SERVICE`
+	dir := filepath.Join(t.TempDir(), "it's here") // Quotes must survive YAML.
+	path := filepath.Join(dir, "runner.yaml")
+
+	if created, err := createStarterConfig(path, account); err != nil || !created {
+		t.Fatalf("createStarterConfig = %v, %v", created, err)
+	}
+	cfg, err := localconfig.LoadRequired(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	work := filepath.Join(dir, "work")
+	if cfg.WorkingDir() != work || cfg.Confirm != "destructive" || cfg.AuditLog != filepath.Join(dir, "logs", "audit.log") {
+		t.Fatalf("unexpected starter config: %+v", cfg)
+	}
+	if allowed, err := accountCanExecute(work, account); err != nil || !allowed {
+		t.Fatalf("service account has no access to the work folder: %v", err)
+	}
+
+	if err := os.WriteFile(path, []byte("confirm: never\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if created, err := createStarterConfig(path, account); err != nil || created {
+		t.Fatalf("existing file: createStarterConfig = %v, %v", created, err)
+	}
+	if cfg, err = localconfig.LoadRequired(path); err != nil || cfg.Confirm != "never" {
+		t.Fatalf("existing config was changed: %+v, %v", cfg, err)
+	}
 }
